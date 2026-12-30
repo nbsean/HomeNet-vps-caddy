@@ -1,13 +1,10 @@
 # HomeNet VPS Caddy
 
-Reproducible Linux builds of Caddy with the Naive forward proxy plugin and
-the `naive-check` diagnostic tool for amd64 and arm64. The Go module path
-is retained for binary compatibility. The build needs only this repository,
-the pinned Go image and public Go dependencies.
+Use this build to run a Naive proxy on a Linux VPS. It includes Caddy with the forward proxy plugin and `naive-check` for troubleshooting. Pick amd64 or arm64 to match the server.
 
-## Verify version 2.11.9-1
+## Download and verify 2.11.9-1
 
-Run in an empty directory with GitHub CLI and GNU coreutils.
+Start in an empty directory with GitHub CLI and GNU coreutils. Stop if any check fails.
 
 ```sh
 set -eu
@@ -25,12 +22,10 @@ cmp SHA256SUMS unpacked/SHA256SUMS
 (cd unpacked && sha256sum --check ../SHA256SUMS)
 ```
 
-The tar includes the binaries, linked module reports, licenses, CycloneDX
-SBOM and build inputs. Run `python3 -B -m unittest -v test_inventory.py`
-for offline packaging tests. The [build workflow](.github/workflows/vps-caddy.yml)
-fetches modules once and compares two offline builds with independent caches.
-A manual run on main attests the outputs. Version tags on main also publish
-the verified files as release assets.
+The archive also contains the build inputs, module lists, licenses and a CycloneDX software inventory.
 
-Licensed under [GPL-3.0-or-later](LICENSE). Third-party components retain their
-respective licenses.
+## Check a local build
+
+Run `python3 -B -m unittest -v test_inventory.py` for the offline packaging tests. The [build workflow](.github/workflows/vps-caddy.yml) downloads dependencies once and compares two offline builds with separate caches. Manual runs on main sign the build records. Version tags on main also publish the files.
+
+[GPL-3.0-or-later](LICENSE). Third-party licenses apply to their respective components.
