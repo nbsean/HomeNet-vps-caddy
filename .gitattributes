@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.go text eol=lf
+*.json text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
+modules.txt text eol=lf
+*.tar -text

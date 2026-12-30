@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+/delivery/
+/in/
+/out/
+/SHA256SUMS
+/vps-caddy-*.tar
+/caddy-linux-*
+/naive-check-linux-*

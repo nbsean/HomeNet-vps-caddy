@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: VPS Caddy
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  rebuild:
+    if: github.repository == 'nbsean/HomeNet-vps-caddy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release tag and main ancestry
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -er .version sources.json)"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+      - name: Test inventory offline
+        run: python3 -B -m unittest -v test_inventory.py
+      - name: Download and verify locked modules
+        run: |
+          mkdir "$RUNNER_TEMP/in" "$RUNNER_TEMP/out"
+          image=$(jq -er .builder sources.json)
+          [[ "$image" =~ ^golang@sha256:[0-9a-f]{64}$ ]]
+          docker pull "$image"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --cap-drop ALL \
+            -v "$PWD:/src:ro" -v "$RUNNER_TEMP/in:/in" "$image" sh /src/fetch.sh
+      - name: Compare two offline builds with independent empty caches
+        run: |
+          image=$(jq -er .builder sources.json)
+          docker run --rm --pull never --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            --network none --cap-drop ALL -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP/in:/in:ro" -v "$RUNNER_TEMP/out:/out" "$image" sh /src/build.sh
+      - name: Verify executables, inventory and release digests
+        run: |
+          python3 -B inventory.py "$RUNNER_TEMP/in/modules.tar" "$RUNNER_TEMP/out" "$RUNNER_TEMP/delivery"
+          (cd "$RUNNER_TEMP/out" && sha256sum --check --strict --quiet SHA256SUMS)
+          cd "$RUNNER_TEMP/delivery"
+          sha256sum --check --strict <<'SUMS'
+          b475829546d301835e47780ac2308f7628450003f4b6995ec9849082ffa157df  SHA256SUMS
+          5f2351be172550d316e2c9c0834c7daf011292bd45c9291625b048e68f997f08  vps-caddy-2.11.9-1.tar
+          SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: delivery
+          path: ${{ runner.temp }}/delivery
+          if-no-files-found: error
+
+  attest:
+    needs: rebuild
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: delivery
+          path: delivery
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          create-storage-record: false
+          subject-path: |
+            delivery/SHA256SUMS
+            delivery/vps-caddy-*.tar
+
+  publish:
+    needs: [rebuild, attest]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: delivery
+          path: delivery
+      - name: Publish versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --latest=false --title "$GITHUB_REF_NAME" \
+            --notes "Reproducible Linux amd64 and arm64 builds. See README for provenance verification." \
+            delivery/SHA256SUMS "delivery/vps-caddy-${GITHUB_REF_NAME#v}.tar"
